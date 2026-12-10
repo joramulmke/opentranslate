@@ -6,29 +6,118 @@
 # unknown_domains und storage-Einträge mit "TODO" wurden automatisch gefunden:
 # bitte einordnen (in services verschieben oder nach ignored_domains, wenn es
 # nur ein Link ist).
+listed: true
 services:
   - id: jsdelivr
     domains: [cdn.jsdelivr.net]
+  - id: huggingface
+    domains: [huggingface.co]
+  - id: firefox-translations
+    domains: [firefox.settings.services.mozilla.com, firefox-settings-attachments.cdn.mozilla.net]
+  - id: cloudflare-workers
+    domains: [geoscope-proxy.joram-eu.workers.dev]
+  - id: openai
+    domains: [api.openai.com]
+  - id: openrouter
+    domains: [openrouter.ai]
+  - id: groq
+    domains: [api.groq.com]
+  - id: mistral
+    domains: [api.mistral.ai]
+  - id: deepseek
+    domains: [api.deepseek.com]
+  - id: elevenlabs
+    domains: [api.elevenlabs.io]
 storage:
   - type: indexedDB
-    purpose: TODO
+    purpose: Heruntergeladene Texterkennungs-Sprachdaten (Tesseract) zwischenspeichern
   - type: localStorage
-    purpose: TODO
+    purpose: Einstellungen, Verlauf, Sammlung und selbst eingegebene API-Schlüssel speichern
   - type: serviceWorker
-    purpose: TODO
+    purpose: Offline-Nutzung; App-Dateien, Übersetzungs-, Sprach- und KI-Modelle zwischenspeichern
   - type: sessionStorage
-    purpose: TODO
-unknown_domains: [api.deepseek.com, api.elevenlabs.io, api.groq.com, api.mistral.ai, api.openai.com, developer.chrome.com, firefox-settings-attachments.cdn.mozilla.net, firefox.settings.services.mozilla.com, geoscope-proxy.joram-eu.workers.dev, github.com, huggingface.co, openrouter.ai]
+    purpose: Hinweis nach Update oder Backup-Import für die laufende Sitzung merken
+ignored_domains: [developer.chrome.com, github.com]
+unknown_domains: []
 credits:
-  - what: 'vendor/bergamot: Mozilla Public License Version 2.0'
-    by: TODO
-    license: TODO
+  - what: {de: Offline-Übersetzungs-Engine Bergamot, en: Bergamot offline translation engine}
+    by: Mozilla / Bergamot Project
+    by_url: https://github.com/browsermt/bergamot-translator
+    from: GitHub
+    from_url: https://github.com/mozilla/translations
+    license: MPL 2.0
+    license_url: https://www.mozilla.org/en-US/MPL/2.0/
     source: vendor/bergamot/LICENSE
-  - what: 'vendor/franc: franc-min 6.2.0 (https://github.com/wooorm/franc), bundled with its dependencies trigram-utils, n-gr'
-    by: TODO
-    license: TODO
+  - what: {de: Spracherkennung franc-min, en: franc-min language detection}
+    by: Titus Wormer
+    by_url: https://github.com/wooorm
+    from: GitHub
+    from_url: https://github.com/wooorm/franc
+    license: MIT
+    license_url: https://opensource.org/licenses/MIT
     source: vendor/franc/LICENSE
-  - what: 'vendor/html-to-image: MIT License'
-    by: TODO
-    license: TODO
+  - what: html-to-image
+    by: W.Y. (bubkoo)
+    by_url: https://github.com/bubkoo
+    from: GitHub
+    from_url: https://github.com/bubkoo/html-to-image
+    license: MIT
+    license_url: https://opensource.org/licenses/MIT
     source: vendor/html-to-image/LICENSE
+  - what: Transformers.js
+    by: Hugging Face
+    by_url: https://huggingface.co/
+    from: GitHub
+    from_url: https://github.com/huggingface/transformers.js
+    license: Apache 2.0
+    license_url: https://www.apache.org/licenses/LICENSE-2.0
+  - what: ONNX Runtime Web
+    by: Microsoft
+    by_url: https://onnxruntime.ai/
+    from: GitHub
+    from_url: https://github.com/microsoft/onnxruntime
+    license: MIT
+    license_url: https://opensource.org/licenses/MIT
+  - what: WebLLM
+    by: MLC AI
+    by_url: https://github.com/mlc-ai
+    from: GitHub
+    from_url: https://github.com/mlc-ai/web-llm
+    license: Apache 2.0
+    license_url: https://www.apache.org/licenses/LICENSE-2.0
+  - what: Tesseract.js
+    by: Project Naptha
+    by_url: https://github.com/naptha
+    from: GitHub
+    from_url: https://github.com/naptha/tesseract.js
+    license: Apache 2.0
+    license_url: https://www.apache.org/licenses/LICENSE-2.0
+  - what: PDF.js
+    by: Mozilla
+    by_url: https://mozilla.github.io/pdf.js/
+    from: GitHub
+    from_url: https://github.com/mozilla/pdf.js
+    license: Apache 2.0
+    license_url: https://www.apache.org/licenses/LICENSE-2.0
+  - what: fflate
+    by: Arjun Barrett
+    by_url: https://github.com/101arrowz
+    from: GitHub
+    from_url: https://github.com/101arrowz/fflate
+    license: MIT
+    license_url: https://opensource.org/licenses/MIT
+  - what: qrcode-generator
+    by: Kazuhiko Arase
+    by_url: https://github.com/kazuhikoarase
+    from: GitHub
+    from_url: https://github.com/kazuhikoarase/qrcode-generator
+    license: MIT
+    license_url: https://opensource.org/licenses/MIT
+  - what: {de: Piper-Stimmen und Sprachsynthese, en: Piper voices and speech synthesis}
+    by: Rhasspy
+    by_url: https://github.com/rhasspy
+    from: GitHub
+    from_url: https://github.com/rhasspy/piper
+    license: MIT
+    license_url: https://opensource.org/licenses/MIT
+ignored_credits: []
