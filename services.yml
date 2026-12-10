@@ -1,0 +1,34 @@
+# Datenschutz-Angaben für diese Webseite (joram.eu/opentranslate).
+# Wird monatlich von shared-workflows/privacy ausgewertet und landet in der
+# Datenschutzerklärung auf joram.eu/imp. Anleitung:
+# https://github.com/joramulmke/shared-workflows/blob/main/privacy/README.md
+#
+# unknown_domains und storage-Einträge mit "TODO" wurden automatisch gefunden:
+# bitte einordnen (in services verschieben oder nach ignored_domains, wenn es
+# nur ein Link ist).
+services:
+  - id: jsdelivr
+    domains: [cdn.jsdelivr.net]
+storage:
+  - type: indexedDB
+    purpose: TODO
+  - type: localStorage
+    purpose: TODO
+  - type: serviceWorker
+    purpose: TODO
+  - type: sessionStorage
+    purpose: TODO
+unknown_domains: [api.deepseek.com, api.elevenlabs.io, api.groq.com, api.mistral.ai, api.openai.com, developer.chrome.com, firefox-settings-attachments.cdn.mozilla.net, firefox.settings.services.mozilla.com, geoscope-proxy.joram-eu.workers.dev, github.com, huggingface.co, openrouter.ai]
+credits:
+  - what: 'vendor/bergamot: Mozilla Public License Version 2.0'
+    by: TODO
+    license: TODO
+    source: vendor/bergamot/LICENSE
+  - what: 'vendor/franc: franc-min 6.2.0 (https://github.com/wooorm/franc), bundled with its dependencies trigram-utils, n-gr'
+    by: TODO
+    license: TODO
+    source: vendor/franc/LICENSE
+  - what: 'vendor/html-to-image: MIT License'
+    by: TODO
+    license: TODO
+    source: vendor/html-to-image/LICENSE
