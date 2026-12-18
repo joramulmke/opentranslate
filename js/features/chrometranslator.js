@@ -50,7 +50,7 @@ export class ChromeTranslatorProvider {
       if (e instanceof ProviderError) throw e;
       throw new ProviderError(e?.name === 'NotAllowedError' ? 'NEEDS_DOWNLOAD' : 'SERVER', `Chrome's translator didn't start: ${e?.message || e}`);
     }
-    return { text: await t.translate(text), ...(source === 'auto' ? { detected: { language: from } } : {}) };
+    return { text: await t.translate(text), ...(source === 'auto' ? { detected: from } : {}) };
   }
 
   async test() {
