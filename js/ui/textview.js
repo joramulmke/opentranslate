@@ -4,7 +4,7 @@
 //   edit: input focused or holding text; top bar becomes back · history/clear · pen · more
 import { state, subscribe, set, langName, detect, translate, describeError, errorText, warmUp, setSource, setTarget, setMode, fallbackNote } from '../state.js';
 import { settings, history, phrasebook, onChange, recentLangs } from '../store.js';
-import { isRtl } from '../languages.js';
+import { isRtl, STATIC_LANGUAGES } from '../languages.js';
 import { createLangBar } from './langbar.js';
 import { pickLanguage } from './langpicker.js';
 import { icon } from './icons.js';
@@ -22,6 +22,9 @@ export const MAX = 5000;   // characters the text box holds
 const DEBOUNCE_MS = 550;
 const DEBOUNCE_AI_MS = 1200;
 const HISTORY_IDLE_MS = 2500;
+const HINT_MIN_CHARS = 20;      // short text is too easy to misdetect
+const HINT_MIN_WORDS = 3;
+const HINT_MIN_CONFIDENCE = 0.8;
 
 let el;
 let reqId = 0;
@@ -47,7 +50,7 @@ export function initTextView(opts) {
     out: $('out-text'), err: $('out-error'), errTitle: $('out-error-title'), errMsg: $('out-error-msg'), errNote: $('out-error-note'),
     errActions: $('out-error-actions'), divider: $('out-divider'), mockChip: $('mock-chip'), why: $('btn-why'), whyList: $('why-list'),
     speakBtn: $('btn-speak'), copyBtn: $('btn-copy'), shareBtn: $('btn-share'), showBtn: $('btn-show'), starBtn: $('btn-star'),
-    inputCard: $('input-card'), live: $('out-live'), wikt: $('wikt-link'),
+    inputCard: $('input-card'), live: $('out-live'), wikt: $('wikt-link'), srcHint: $('btn-src-hint'),
   };
 
   createLangBar(el.view.querySelector('[data-langbar]'), { onSwap: swapTexts });
@@ -72,6 +75,11 @@ export function initTextView(opts) {
     el.input.focus();
   });
   el.clear.addEventListener('click', () => clearText());
+  el.srcHint.addEventListener('click', () => {
+    const code = el.srcHint.dataset.lang;
+    hideSourceHint();
+    if (code) setSource(code);   // the subscription below translates again
+  });
   el.translateBtn.addEventListener('click', () => runTranslate({ commit: true }));
   el.copyBtn.addEventListener('click', copyResult);
   // the phone's share menu (WhatsApp, email…); only where the browser can share text
@@ -106,6 +114,7 @@ export function initTextView(opts) {
   subscribe((s) => {
     renderLabels();
     const changed = s.source !== last.source || s.target !== last.target || s.provider !== last.provider;
+    if (s.source !== last.source || s.provider !== last.provider) hideSourceHint();
     last = { source: s.source, target: s.target, provider: s.provider };
     if (changed && el.input.value.trim()) runTranslate();
     if (changed && !el.input.value.trim()) clearOutput();
@@ -174,6 +183,7 @@ function onInput() {
   updateCount();
   autosize();
   result && el.out.classList.add('stale');
+  hideSourceHint();
   clearTimeout(debounceTimer);
   clearTimeout(historyTimer);
   if (!el.input.value.trim()) { clearOutput(); if (state.source === 'auto') set({ detected: null }); return; }
@@ -272,6 +282,7 @@ function wireDivider() {
 /** Public: put text into the input (from camera, handwriting, history). */
 export function setInput(text, { translateNow = false, source, target } = {}) {
   el.input.value = text.slice(0, MAX);
+  hideSourceHint();
   clearTimeout(debounceTimer);
   updateCount();
   autosize();
@@ -308,6 +319,8 @@ async function runTranslate({ commit = false } = {}) {
   try {
     let source = state.source;
     let detected = null;
+    // alongside the translation, so the hint also shows when it fails (e.g. a download is needed)
+    if (source !== 'auto') checkSourceLanguage(text, source, id);
     if (source === 'auto') {
       try {
         detected = await detect(text);
@@ -378,6 +391,44 @@ function sizeTexts() {
   const long = Math.max(el.input.value.length, result && !el.out.hidden ? result.text.length : 0) > 120;
   el.input.classList.toggle('long', long);
   el.out.classList.toggle('long', long);
+}
+
+/* ---------------- "Translate from X?" hint ---------------- */
+
+const baseCode = (c) => String(c || '').toLowerCase().split('-')[0];
+
+/** The app's own code for a detected language, or null if the current service can't translate from it. */
+function knownSource(code) {
+  const b = baseCode(code);
+  const list = state.languages?.length ? state.languages : STATIC_LANGUAGES;
+  return (list.find((l) => l.code === code) || list.find((l) => baseCode(l.code) === b))?.code || null;
+}
+
+// A language is picked, so nothing checks the text. Detect it quietly and, if it's clearly
+// another language, offer to switch. Never changes the selection by itself.
+async function checkSourceLanguage(text, source, id) {
+  const t = text.trim();
+  if (t.length < HINT_MIN_CHARS || t.split(/\s+/).length < HINT_MIN_WORDS) return;
+  let found;
+  try { found = await detect(t); } catch { return; }
+  // the text, language or service changed while we were detecting
+  if (id !== reqId || state.source !== source || el.input.value !== text) return;
+  if (!found?.language || (found.confidence ?? 0) < HINT_MIN_CONFIDENCE) return;
+  if (baseCode(found.language) === baseCode(source)) return;
+  const code = knownSource(found.language);
+  if (!code) return;
+  const name = langName(code);
+  el.srcHint.dataset.lang = code;
+  el.srcHint.innerHTML = `Translate from: <b></b>`;
+  el.srcHint.querySelector('b').textContent = name;
+  el.srcHint.setAttribute('aria-label', `This looks like ${name}. Translate from ${name}`);
+  el.srcHint.hidden = false;
+}
+
+function hideSourceHint() {
+  if (!el?.srcHint || el.srcHint.hidden) return;
+  el.srcHint.hidden = true;
+  delete el.srcHint.dataset.lang;
 }
 
 function setOutState(s) { el.outCard.dataset.state = s; }
@@ -528,6 +579,7 @@ function clearOutput() {
   ++reqId;
   autoSwitch = null;
   showAutoNote(null);
+  hideSourceHint();
   endLoading();
   result = null;
   setOutState('empty');

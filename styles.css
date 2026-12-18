@@ -360,6 +360,9 @@ p, li, .field-help, .error-msg { text-wrap: pretty; }
 .clear-btn { position: absolute; top: -40px; right: 8px; }
 .pen-btn { position: absolute; top: 0; right: 8px; color: var(--on-surface); }
 .paste-btn { margin: var(--sp-1) var(--sp-6) var(--sp-3); }
+.src-hint { align-self: flex-start; margin: 0 var(--sp-3) var(--sp-1); padding: 6px var(--sp-3); height: auto; min-height: 32px; text-align: left; color: var(--on-surface-variant); font-weight: 400; }
+.src-hint b { color: var(--primary); font-weight: 500; font-style: italic; }
+.src-hint[hidden] { display: none; }
 .pane-footer { display: flex; align-items: center; gap: 0; padding: var(--sp-1) var(--sp-3) var(--sp-2); min-height: 56px; }
 .char-count { flex: 1; text-align: right; padding: 0 var(--sp-3); font-size: var(--fs-xs); color: var(--on-surface-variant); font-variant-numeric: tabular-nums; }
 .char-count.near { color: var(--error); }
