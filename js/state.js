@@ -4,6 +4,7 @@ import { offlineUnusable } from './features/offline.js';   // registers the on-d
 import { llmSpec, nanoUsable, onLlmChange } from './features/localllm.js';                  // registers the on-device AI model
 import { chromeTranslatorSupported } from './features/chrometranslator.js';     // registers Chrome's built-in translator
 import { STATIC_LANGUAGES } from './languages.js';
+import { guessLanguage } from './features/langguess.js';
 import { settings, recentLangs } from './store.js';
 
 const s0 = settings.get();
@@ -69,7 +70,7 @@ export function reasonOf(e) {
     case 'BROWSER_BLOCKED': return "can't run in this browser";
     case 'NO_PROVIDER': return 'is not set up';
     case 'TOO_LONG': return 'found the text too long';
-    case 'BAD_RESPONSE': return 'sent an answer that could not be read';
+    case 'BAD_RESPONSE': return e?.detail?.reason || 'sent an answer that could not be read';
     default: return msg ? `failed (${msg.replace(/\.$/, '')})` : 'failed';
   }
 }
@@ -113,9 +114,13 @@ export class ProviderChain {
     let firstErr = null;
     const skipped = []; const later = [];
     const tried = [];   // [{ name, reason }] for each service that was passed over, in order
+    const signal = args.find((a) => a && typeof a === 'object' && 'signal' in a)?.signal;
     const attempt = async (m) => {
       try { return [await m[method](...args), m, tried]; }
-      catch (e) { firstErr ??= e; tried.push({ name: m.entryLabel || m.name, reason: reasonOf(e) }); return null; }
+      catch (e) {
+        if (signal?.aborted) throw e;   // a newer request replaced this one: no other service either
+        firstErr ??= e; tried.push({ name: m.entryLabel || m.name, reason: reasonOf(e) }); return null;
+      }
     };
     for (const m of this.members) {
       if (typeof m[method] !== 'function') continue;
@@ -149,8 +154,9 @@ export class ProviderChain {
     return !t || t.includes(target);
   }
 
-  async translate(text, source, target) {
-    const [r, m, tried] = await this._run('translate', [text, source, target], (x) => this.supports(x, source, target));
+  /** opts: { signal, onPartial(text) } for the services that can stop early or show text while writing. */
+  async translate(text, source, target, opts = {}) {
+    const [r, m, tried] = await this._run('translate', [text, source, target, opts], (x) => this.supports(x, source, target));
     const via = m === this.lead ? undefined : m.entryLabel;
     return { ...r, via, entryId: m.entryId, tried: via ? tried : [] };
   }
@@ -290,6 +296,11 @@ export async function detect(text) {
   const p = requireProvider();
   const hit = cached(p, text, '?', '');
   if (hit) return hit;
+  // an AI model: guess on this device instead of asking it (a whole extra request per translation)
+  if (p.isAdvanced) {
+    const g = await guessLanguage(text).catch(() => null);
+    if (g?.language) return remember(p, text, '?', '', g);
+  }
   try { return remember(p, text, '?', '', await p.detect(text)); } catch (e) { throw wrap(e); }
 }
 
@@ -332,7 +343,7 @@ function remember(provider, text, source, target, result) {
  * Translate with the current mode's services; if none of them can, with the other mode's (Classic ⇄
  * Advanced), and say so in the result. The offline demo never stands in: its output isn't a translation.
  */
-export async function translate(text, source, target) {
+export async function translate(text, source, target, opts = {}) {
   const mode = state.mode;
   const otherMode = mode === 'advanced' ? 'classic' : 'advanced';
   const other = otherMode === 'advanced' ? state.advanced : state.classic;
@@ -340,14 +351,17 @@ export async function translate(text, source, target) {
   if (state.provider) {
     const hit = cached(state.provider, text, source, target);
     if (hit) return hit;
-    try { return remember(state.provider, text, source, target, await state.provider.translate(text, source, target)); } catch (e) { err = wrap(e); }
+    try { return remember(state.provider, text, source, target, await state.provider.translate(text, source, target, opts)); } catch (e) {
+      if (opts.signal?.aborted) throw e;
+      err = wrap(e);
+    }
   } else {
     err = state.providerError || new ProviderError('NO_PROVIDER', 'No translation service is set up.');
   }
   const otherName = otherMode === 'advanced' ? 'Advanced' : 'Classic';
   if (other && !other.isMock) {
     try {
-      const r = await other.translate(text, source, target);
+      const r = await other.translate(text, source, target, opts);
       const mine = err.tried?.length ? err.tried : [{ name: state.provider?.entryLabel || (mode === 'advanced' ? 'Advanced' : 'Classic'), reason: reasonOf(err) }];
       const answered = r.via || other.entryLabel;
       return { ...r, via: undefined, answered, tried: [...mine, ...(r.tried || [])],

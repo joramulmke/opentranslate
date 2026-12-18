@@ -44,6 +44,7 @@ const SHELL = [
   './js/features/stt.js',
   './js/features/camera.js',
   './js/features/inplace.js',
+  './js/features/langguess.js',
   './js/features/conversation.js',
   './js/features/handwriting.js',
   './js/features/offline.js',

@@ -1,12 +1,13 @@
 // On-device AI model (WebLLM) in a Web Worker, so the page stays responsive while it downloads,
-// loads and generates. Messages: { id, op: 'has'|'load'|'chat'|'delete', model, record?, messages?, maxTokens?, noThinking? }.
+// loads and generates. Messages: { id, op: 'has'|'load'|'chat'|'delete'|'stop', model, record?, messages?, maxTokens?, noThinking?, stream? }.
 // record: a model added by URL (not in WebLLM's catalogue), added to the catalogue before use.
-// Answers: { id, progress, text } while loading, then { id, ok } or { id, error }.
+// Answers: { id, progress, text } while loading, { id, partial } while writing (stream), then { id, ok } or { id, error }.
 import * as webllm from 'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.87/lib/index.js';
 
 let engine = null;
 let loaded = null;     // model id currently on the GPU
-let chatting = false;
+let chatting = false;   // id of the chat being written, or false
+const cancelled = new Set();   // chats the page no longer waits for
 let queue = Promise.resolve();
 
 const post = (id, msg) => self.postMessage({ id, ...msg });
@@ -53,7 +54,7 @@ async function plan(model, record) {
   return list.records.map((r) => ({ url: new URL(r.dataPath, base).href, size: r.nbytes })).filter((f) => !have.has(f.url));
 }
 
-async function run({ id, op, model, record, messages, maxTokens, noThinking }) {
+async function run({ id, op, model, record, messages, maxTokens, noThinking, stream }) {
   if (op === 'has') return webllm.hasModelInCache(model, appConfig(record));
   if (op === 'plan') return plan(model, record);
   if (op === 'delete') {
@@ -64,17 +65,35 @@ async function run({ id, op, model, record, messages, maxTokens, noThinking }) {
   await ensure(model, id, record);
   if (op === 'load') return true;
   if (op === 'chat') {
-    chatting = true;
+    if (cancelled.delete(id)) return '';   // replaced while it waited its turn
+    chatting = id;
     try {
-      const r = await engine.chat.completions.create({ messages, temperature: 0, max_tokens: maxTokens || 1024,
-        ...(noThinking ? { extra_body: { enable_thinking: false } } : {}) });
-      return r.choices?.[0]?.message?.content ?? '';
+      const req = { messages, temperature: 0, max_tokens: maxTokens || 1024,
+        // a light penalty keeps small models out of loops ("the the the …")
+        repetition_penalty: 1.05,
+        ...(noThinking ? { extra_body: { enable_thinking: false } } : {}) };
+      if (!stream) {
+        const r = await engine.chat.completions.create(req);
+        return r.choices?.[0]?.message?.content ?? '';
+      }
+      // the text so far goes to the page while it is written (at most every 100 ms)
+      let out = ''; let sent = 0;
+      for await (const chunk of await engine.chat.completions.create({ ...req, stream: true })) {
+        out += chunk.choices?.[0]?.delta?.content || '';
+        if (Date.now() - sent > 100) { sent = Date.now(); post(id, { partial: out }); }
+      }
+      return out;
     } finally { chatting = false; }
   }
   throw new Error(`Unknown request: ${op}`);
 }
 
 self.onmessage = ({ data }) => {
+  // the page doesn't need the answer any more (a newer text was typed): stop writing it
+  if (data.op === 'stop') {
+    if (chatting === data.target) engine?.interruptGenerate(); else cancelled.add(data.target);
+    return;
+  }
   // a newer translation replaces the one still being written (the page only shows the newest)
   if (data.op === 'chat' && chatting) engine?.interruptGenerate();
   queue = queue.then(() => run(data))

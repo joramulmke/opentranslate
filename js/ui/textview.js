@@ -20,6 +20,7 @@ import { downloadPacks, formatMB } from './offlineui.js';
 const $ = (id) => document.getElementById(id);
 export const MAX = 5000;   // characters the text box holds
 const DEBOUNCE_MS = 550;
+const DEBOUNCE_AI_MS = 1200;
 const HISTORY_IDLE_MS = 2500;
 
 let el;
@@ -178,7 +179,8 @@ function onInput() {
   if (!el.input.value.trim()) { clearOutput(); if (state.source === 'auto') set({ detected: null }); return; }
   // live translation also when only the other mode has a service (it stands in, and says so)
   if (settings.get().liveTranslate && (state.provider || state.classic || state.advanced)) {
-    debounceTimer = setTimeout(() => runTranslate(), DEBOUNCE_MS);
+    // an AI model takes a while per request: wait until typing pauses a little longer
+    debounceTimer = setTimeout(() => runTranslate(), state.provider?.isAdvanced ? DEBOUNCE_AI_MS : DEBOUNCE_MS);
   }
 }
 
@@ -298,6 +300,10 @@ async function runTranslate({ commit = false } = {}) {
   const text = el.input.value;
   if (!text.trim()) { clearOutput(); return; }
   const id = ++reqId;
+  // the request before this one isn't needed any more: stop it (an AI model stops writing it)
+  running?.abort();
+  const ctrl = new AbortController();
+  running = ctrl;
   showLoading();
   try {
     let source = state.source;
@@ -323,7 +329,10 @@ async function runTranslate({ commit = false } = {}) {
     const kept = autoSwitch && state.source === 'auto' && base(source) === base(autoSwitch.source) && target === autoSwitch.target;
     if (!kept) autoSwitch = null;
     showAutoNote(autoSwitch);
-    const res = await translate(text, source, target);
+    const res = await translate(text, source, target, {
+      signal: ctrl.signal,
+      onPartial: (t) => { if (id === reqId) showPartial(t, target); },
+    });
     if (id !== reqId) return;
     if (state.source === 'auto' && !detected && res.detected) {
       set({ detected: { language: res.detected, confidence: 1 } });
@@ -332,9 +341,27 @@ async function runTranslate({ commit = false } = {}) {
     showResult({ text: res.text, source, target, input: text, mock: !!state.provider?.isMock && !res.note, via: res.via, note: res.note, tried: res.tried, answered: res.answered || res.via });
     if (commit) commitHistory(); else commitHistorySoon();
   } catch (err) {
-    if (id !== reqId) return;
+    if (id !== reqId || err?.name === 'AbortError') return;
     showError(err);
+  } finally {
+    if (running === ctrl) running = null;
   }
+}
+let running = null;   // AbortController of the translation in progress
+
+/** The translation so far, while an AI model is still writing it. */
+function showPartial(text, target) {
+  if (!text) return;
+  clearTimeout(skeletonTimer);
+  el.skeleton.hidden = true;
+  el.placeholder.hidden = true;
+  el.err.hidden = true;
+  el.out.hidden = false;
+  el.out.textContent = text;
+  el.out.lang = target;
+  el.out.dir = isRtl(target) ? 'rtl' : 'ltr';
+  el.out.classList.add('stale');
+  setOutState('result');
 }
 
 const base = (c) => String(c || '').split('-')[0];

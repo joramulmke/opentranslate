@@ -7,6 +7,7 @@ import { registerProvider, ProviderError } from '../providers.js';
 import { STATIC_LANGUAGES } from '../languages.js';
 import { bgDownload, bgResume, langLabel } from './bgfetch.js';
 import { recentLangs, deviceLanguage } from '../store.js';
+import { ISO3, loadFranc } from './langguess.js';
 
 const RECORDS = 'https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/translations-models/records';
 const FILES = 'https://firefox-settings-attachments.cdn.mozilla.net/';
@@ -14,7 +15,6 @@ const CACHE = 'ot-offline-models-v1';
 const INDEX_KEY = 'ot.offline.v1';
 const WORKER_URL = new URL('vendor/bergamot/translator-worker.js', document.baseURI);
 // shipped with the app (and in the offline cache), so "Detect language" works without internet too
-const FRANC = new URL('vendor/franc/franc-min.js', document.baseURI).href;
 const MAX_MAJOR = 2;          // newer model generations may need a newer engine build
 const MAX_LOADED = 2;         // the engine's memory is capped at 2 GB; a pivot needs two models
 const PIVOT = 'en';
@@ -456,21 +456,7 @@ async function runModels(models, lines, retry = true) {
 
 /* ------------------------------------------------------------ language detection */
 
-// franc (MIT) returns ISO 639-3 codes; map the ones we have models for.
-const ISO3 = {
-  afr: 'af', arb: 'ar', azj: 'az', bel: 'be', bul: 'bg', ben: 'bn', bos: 'bs', cat: 'ca', ces: 'cs', dan: 'da', deu: 'de',
-  ell: 'el', eng: 'en', spa: 'es', est: 'et', eus: 'eu', pes: 'fa', fin: 'fi', fra: 'fr', glg: 'gl', guj: 'gu', heb: 'he',
-  hin: 'hi', hrv: 'hr', hun: 'hu', ind: 'id', isl: 'is', ita: 'it', jpn: 'ja', kan: 'kn', kor: 'ko', lit: 'lt', lvs: 'lv',
-  mal: 'ml', mar: 'mr', zlm: 'ms', mlt: 'mt', nob: 'no', nld: 'nl', nno: 'nn', pol: 'pl', por: 'pt', ron: 'ro', rus: 'ru',
-  slk: 'sk', slv: 'sl', als: 'sq', srp: 'sr', swe: 'sv', tam: 'ta', tel: 'te', tha: 'th', tgl: 'tl', tur: 'tr', uig: 'ug',
-  ukr: 'uk', urd: 'ur', vie: 'vi', cmn: 'zh',
-};
-let franc = null;
-function loadFranc() {
-  franc ??= import(/* webpackIgnore: true */ FRANC).then((m) => m.francAll);
-  franc.catch(() => { franc = null; });
-  return franc;
-}
+// franc (MIT) returns ISO 639-3 codes: ISO3 and loadFranc are shared with the answer checks (langguess.js)
 async function detectLang(text) {
   const francAll = await loadFranc();
   // only the languages that can be translated here: far fewer mix-ups (German vs Dutch …)

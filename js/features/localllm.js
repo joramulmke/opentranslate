@@ -192,7 +192,7 @@ function nanoError(e) {
   return new ProviderError('SERVER', `Gemini Nano didn't start: ${msg}`);
 }
 
-async function nanoChat(system, user, outLang) {
+async function nanoChat(system, user, outLang, { signal, onPartial } = {}) {
   const opts = { initialPrompts: [{ role: 'system', content: system }],
     ...(outLang ? { expectedOutputs: [{ type: 'text', languages: [outLang] }] } : {}) };
   let session;
@@ -200,7 +200,18 @@ async function nanoChat(system, user, outLang) {
     if (e?.name === 'NotSupportedError' && outLang && !/not running|service/i.test(e?.message || '')) throw new ProviderError('UNSUPPORTED_PAIR', `Gemini Nano can't write ${outLang} yet.`);
     throw nanoError(e);
   }
-  try { return await session.prompt(user); } finally { session.destroy?.(); }
+  try {
+    if (onPartial && typeof session.promptStreaming === 'function') {
+      // Chrome sends the text in pieces (older versions: the whole text so far each time)
+      let out = '';
+      for await (const piece of session.promptStreaming(user, { signal })) {
+        out = piece.startsWith(out) && out ? piece : out + piece;
+        if (out.trim()) onPartial(out);
+      }
+      return out;
+    }
+    return await session.prompt(user, signal ? { signal } : undefined);
+  } finally { session.destroy?.(); }
 }
 
 /* ------------------------------------------------------------- worker */
@@ -216,6 +227,7 @@ function getWorker() {
     const p = pending.get(data.id);
     if (!p) return;
     if ('progress' in data) { p.onProgress?.(data); return; }
+    if ('partial' in data) { p.onPartial?.(data.partial); return; }
     pending.delete(data.id);
     if ('error' in data) p.reject(toProviderError(data.error)); else p.resolve(data.ok);
   };
@@ -231,10 +243,18 @@ function stopWorker(err) {
   pending.clear();
 }
 
-function call(op, payload, onProgress) {
+function call(op, payload, onProgress, { onPartial, signal } = {}) {
   const id = ++seq;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject, onProgress });
+    if (signal?.aborted) { reject(new DOMException('A newer translation replaced this one.', 'AbortError')); return; }
+    pending.set(id, { resolve, reject, onProgress, onPartial });
+    signal?.addEventListener('abort', () => {
+      // stop the model writing, and don't wait for its answer
+      if (!pending.has(id)) return;
+      pending.delete(id);
+      worker?.postMessage({ id: ++seq, op: 'stop', target: id });
+      reject(new DOMException('A newer translation replaced this one.', 'AbortError'));
+    }, { once: true });
     getWorker().postMessage({ id, op, ...payload });
   });
 }
@@ -338,7 +358,7 @@ const needsDownload = (spec) => new ProviderError('NEEDS_DOWNLOAD',
     : `The on-device AI model ${spec.title} isn't downloaded yet. It comes from ${spec.custom ? new URL(spec.custom.url).host : 'Hugging Face (huggingface.co/mlc-ai)'}.`,
   { size: spec.sizeMB * 1e6, download: (onProgress) => downloadModel(spec.key, { onProgress }) });
 
-async function chat(spec, messages, maxTokens) {
+async function chat(spec, messages, maxTokens, { signal, onPartial } = {}) {
   if (!isDownloaded(spec.key)) throw needsDownload(spec);
   const t = await target(spec);
   if (loadedId !== t.model) {
@@ -347,7 +367,8 @@ async function chat(spec, messages, maxTokens) {
     loadedId = t.model;
   }
   // Qwen 3 models think first unless told not to; translating doesn't need it
-  return call('chat', { ...t, messages, maxTokens, noThinking: /^Qwen3/i.test(spec.key) });
+  return call('chat', { ...t, messages, maxTokens, noThinking: /^Qwen3/i.test(spec.key), stream: !!onPartial }, null,
+    { signal, onPartial: onPartial && ((text) => { const shown = String(text).replace(/^\s*<think>[\s\S]*?(<\/think>\s*|$)/i, '').trim(); if (shown) onPartial(shown); }) });
 }
 
 /* ------------------------------------------------------------ provider */
@@ -370,7 +391,7 @@ class LocalLLMProvider extends OpenAICompatibleProvider {
   /** For the fallback chain: usable right now without a download? */
   ready() { return this.spec.kind === 'nano' ? nanoState === 'available' && !readBroken() : gpuOk !== false && isDownloaded(this.key); }
 
-  async translate(text, source, target) {
+  async translate(text, source, target, opts = {}) {
     if (this.spec.kind === 'nano' && nanoState === 'available' && target) {
       const st = await nanoPair(source, target);
       if (st === 'unavailable') {
@@ -379,13 +400,13 @@ class LocalLLMProvider extends OpenAICompatibleProvider {
       }
     }
     this._target = target;
-    try { return await super.translate(text, source, target); } finally { this._target = null; }
+    try { return await super.translate(text, source, target, opts); } finally { this._target = null; }
   }
 
-  async _chat(system, user, maxTokens) {
+  async _chat(system, user, maxTokens, opts = {}) {
     const out = this.spec.kind === 'nano'
-      ? await (nanoState === 'available' ? nanoChat(system, user, this._target?.split('-')[0]) : Promise.reject(needsDownload(this.spec)))
-      : await chat(this.spec, [{ role: 'system', content: system }, { role: 'user', content: user }], maxTokens);
+      ? await (nanoState === 'available' ? nanoChat(system, user, this._target?.split('-')[0], opts) : Promise.reject(needsDownload(this.spec)))
+      : await chat(this.spec, [{ role: 'system', content: system }, { role: 'user', content: user }], maxTokens, opts);
     return String(out).replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '');
   }
 

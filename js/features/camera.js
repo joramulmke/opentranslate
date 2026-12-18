@@ -207,18 +207,27 @@ export function initCamera({ sendToText }) {
       shot.ocrSource = source;
       // lines that belong together are translated as one sentence, then spread back over their lines
       const groups = shot.description ? null : groupLines(shot.lines);
-      const text = groups ? groups.map((g) => joinLines(g.map((i) => shot.lines[i].text))).join('\n') : shot.ocrText;
+      const paras = groups ? groups.map((g) => joinLines(g.map((i) => shot.lines[i].text))) : null;
+      // an AI model keeps numbered paragraphs apart more reliably than plain lines (it likes to join them)
+      const numbered = !!paras && paras.length > 1 && !!state.provider?.isAdvanced;
+      const text = paras ? (numbered ? paras.map((p, k) => `[${k + 1}] ${p}`).join('\n') : paras.join('\n')) : shot.ocrText;
       const res = await translate(text, source, state.target);
       if (id !== job) return;
       shot.translated = res.text;
       shot.lineTexts = null;
       if (groups) {
-        let parts = res.text.split('\n').map((t) => t.trim()).filter(Boolean);
+        let parts = numbered ? numberedParts(res.text, paras.length) : res.text.split('\n').map((t) => t.trim()).filter(Boolean);
         if (groups.length === 1 && parts.length > 1) parts = [parts.join(' ')];
-        if (parts.length === groups.length) {
-          shot.lineTexts = [];
-          groups.forEach((g, k) => spreadText(parts[k], g.map((i) => shot.lines[i].text.length)).forEach((t, j) => { shot.lineTexts[g[j]] = t; }));
+        // the paragraphs came back joined or split: translate them one by one, so each one is drawn
+        // over its own place in the picture (never one block over everything)
+        if (parts.length !== groups.length) {
+          status(`Translating to ${langName(state.target)}… (paragraph by paragraph)`);
+          parts = await eachParagraph(paras, source, () => id !== job);
+          if (id !== job) return;
+          shot.translated = parts.join('\n');
         }
+        shot.lineTexts = [];
+        groups.forEach((g, k) => spreadText(parts[k], g.map((i) => shot.lines[i].text.length)).forEach((t, j) => { shot.lineTexts[g[j]] = t; }));
       }
       shot.done = true; shot.pair = `${state.source}>${state.target}`;
       // ready before Share is tapped: a phone opens its share sheet only right after the tap
@@ -235,6 +244,31 @@ export function initCamera({ sendToText }) {
       const { title, message } = describeError(e);
       toast(`${title}: ${message}${shot.note ? ' ' + shot.note : ''}`);
     }
+  }
+
+  /** "[1] …\n[2] …" back into n paragraphs; [] when the numbers don't add up. */
+  function numberedParts(out, n) {
+    const parts = [];
+    let cur = -1;
+    for (const line of String(out).split('\n')) {
+      const m = line.match(/^\s*[[(（【]?\s*(\d+)\s*[\])）】.:]\s*(.*)$/);
+      if (m && Number(m[1]) === cur + 2) { cur += 1; parts[cur] = m[2].trim(); } else if (cur >= 0 && line.trim()) parts[cur] += ' ' + line.trim();
+    }
+    return parts.length === n && parts.every((p) => p) ? parts : [];
+  }
+
+  /** Each paragraph on its own (a few at a time); one that fails keeps its original text. */
+  async function eachParagraph(paras, source, stale) {
+    const out = paras.slice();
+    let next = 0;
+    const lanes = state.provider?.isAdvanced ? 1 : 3;   // one AI model writes one answer at a time anyway
+    await Promise.all(Array.from({ length: Math.min(lanes, paras.length) }, async () => {
+      while (next < paras.length && !stale()) {
+        const k = next++;
+        try { out[k] = (await translate(paras[k], source, state.target)).text.replace(/\s*\n\s*/g, ' ').trim() || paras[k]; } catch { /* keep the original */ }
+      }
+    }));
+    return out;
   }
 
   function drawOverlays(originalOnly = false) {
